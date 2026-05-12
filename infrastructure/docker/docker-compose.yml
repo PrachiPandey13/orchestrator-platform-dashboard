@@ -1,0 +1,186 @@
+# Orchestrator infra + optional app containers (`--profile apps`).
+# From repo root:
+#   npm run infra:up          — Postgres, Redis, Redpanda only
+#   docker compose ... --profile apps up -d — build & run gateway, worker, scheduler
+#
+# Host processes (recommended for dev): `npm run dev:all` — use infra only, Kafka on localhost:19092
+
+name: orchestrator
+
+networks:
+  orchestrator:
+    driver: bridge
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: orchestrator
+    ports:
+      - "55433:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d orchestrator"]
+      interval: 5s
+      timeout: 5s
+      retries: 8
+      start_period: 10s
+    networks:
+      - orchestrator
+
+  redis:
+    image: redis:7-alpine
+    command: redis-server --appendonly yes
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 8
+      start_period: 5s
+    networks:
+      - orchestrator
+
+  redpanda:
+    image: docker.redpanda.com/redpandadata/redpanda:v24.2.11
+    command:
+      - redpanda
+      - start
+      - --smp
+      - "1"
+      - --memory
+      - 1G
+      - --overprovisioned
+      - --kafka-addr
+      - internal://0.0.0.0:9092,external://0.0.0.0:19092
+      - --advertise-kafka-addr
+      - internal://redpanda:9092,external://127.0.0.1:19092
+    ports:
+      - "19092:19092"
+    volumes:
+      - redpanda_data:/var/lib/redpanda/data
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 35s
+    networks:
+      - orchestrator
+
+  api-gateway:
+    profiles: ["apps"]
+    build:
+      context: ../..
+      dockerfile: services/api-gateway/Dockerfile
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 3000
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/orchestrator?schema=public
+      JWT_SECRET: ${JWT_SECRET:-12345678901234567890123456789012}
+      KAFKA_BROKERS: redpanda:9092
+      REDIS_URL: redis://redis:6379
+      KAFKA_CLIENT_ID: api-gateway
+      KAFKA_CONSUMER_GROUP: api-gateway-orchestrator
+      KAFKA_REPLICATION_FACTOR: 1
+    ports:
+      - "3000:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test:
+        ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/health >/dev/null 2>&1 || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 45s
+    networks:
+      - orchestrator
+
+  worker-service:
+    profiles: ["apps"]
+    build:
+      context: ../..
+      dockerfile: services/worker-service/Dockerfile
+    environment:
+      NODE_ENV: production
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      REDIS_URL: redis://redis:6379
+      KAFKA_BROKERS: redpanda:9092
+      HEALTH_HOST: 0.0.0.0
+      HEALTH_PORT: 9090
+      HEARTBEAT_INTERVAL_MS: 10000
+      HEARTBEAT_TTL_SECONDS: 45
+      TASK_LOCK_TTL_SECONDS: 600
+      KAFKA_CLIENT_ID: worker-service
+      KAFKA_CONSUMER_GROUP: worker-executors
+      KAFKA_REPLICATION_FACTOR: 1
+      LOCAL_TASK_FAILURE_RATE: ${LOCAL_TASK_FAILURE_RATE:-0}
+    depends_on:
+      redis:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test:
+        ["CMD-SHELL", "wget -qO- http://127.0.0.1:9090/health/ready >/dev/null 2>&1 || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 45s
+    networks:
+      - orchestrator
+
+  scheduler-service:
+    profiles: ["apps"]
+    build:
+      context: ../..
+      dockerfile: services/scheduler-service/Dockerfile
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 3001
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/orchestrator?schema=public
+      JWT_SECRET: ${JWT_SECRET:-12345678901234567890123456789012}
+      KAFKA_BROKERS: redpanda:9092
+      KAFKA_CLIENT_ID: scheduler-service
+      KAFKA_REPLICATION_FACTOR: 1
+      SCHEDULER_TICK_INTERVAL_MS: 10000
+    ports:
+      - "3001:3001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test:
+        ["CMD-SHELL", "wget -qO- http://127.0.0.1:3001/health >/dev/null 2>&1 || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 45s
+    networks:
+      - orchestrator
+
+volumes:
+  pg_data:
+  redpanda_data:
+  redis_data:

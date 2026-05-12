@@ -1,0 +1,688 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Orchestrator API Gateway",
+    "description": "Auth, workflows, executions, Redis worker heartbeats. Send `Authorization: Bearer <token>` for protected routes (JWT from `/auth/login` or `/auth/signup`; field name in JSON is `token`).",
+    "version": "0.1.0"
+  },
+  "servers": [
+    {
+      "url": "http://localhost:3000",
+      "description": "Local development (override if PORT differs)"
+    }
+  ],
+  "tags": [
+    { "name": "Auth", "description": "Registration, login, current user profile" },
+    { "name": "Workflows", "description": "CRUD workflows and executions" },
+    { "name": "Workers", "description": "Active worker heartbeat snapshots (Redis)" }
+  ],
+  "paths": {
+    "/auth/signup": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "Sign up",
+        "operationId": "authSignup",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/SignupRequest" },
+              "examples": {
+                "default": {
+                  "summary": "New user",
+                  "value": {
+                    "email": "ada@example.com",
+                    "password": "minimum8chars!",
+                    "name": "Ada"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "User created",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/AuthTokenResponse" },
+                "example": {
+                  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+                  "user": {
+                    "id": "550e8400-e29b-41d4-a716-446655440000",
+                    "email": "ada@example.com",
+                    "name": "Ada",
+                    "role": "USER",
+                    "createdAt": "2026-01-01T12:00:00.000Z"
+                  }
+                }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/ValidationError" },
+          "409": { "$ref": "#/components/responses/Conflict" }
+        }
+      }
+    },
+    "/auth/login": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "Login",
+        "operationId": "authLogin",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/LoginRequest" },
+              "examples": {
+                "default": {
+                  "value": {
+                    "email": "ada@example.com",
+                    "password": "minimum8chars!"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "JWT issued",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/AuthTokenResponse" },
+                "example": {
+                  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+                  "user": {
+                    "id": "550e8400-e29b-41d4-a716-446655440000",
+                    "email": "ada@example.com",
+                    "name": "Ada",
+                    "role": "USER",
+                    "createdAt": "2026-01-01T12:00:00.000Z"
+                  }
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/auth/profile": {
+      "get": {
+        "tags": ["Auth"],
+        "summary": "Current user profile",
+        "operationId": "authProfile",
+        "security": [{ "bearerJwt": [] }],
+        "responses": {
+          "200": {
+            "description": "Profile",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ProfileResponse" },
+                "example": {
+                  "user": {
+                    "id": "550e8400-e29b-41d4-a716-446655440000",
+                    "email": "ada@example.com",
+                    "name": "Ada",
+                    "role": "USER",
+                    "createdAt": "2026-01-01T12:00:00.000Z"
+                  }
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/workflows": {
+      "get": {
+        "tags": ["Workflows"],
+        "summary": "List workflows for the authenticated user",
+        "operationId": "workflowsList",
+        "security": [{ "bearerJwt": [] }],
+        "responses": {
+          "200": {
+            "description": "List of workflows",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WorkflowListResponse" },
+                "example": {
+                  "workflows": [
+                    {
+                      "id": "650e8400-e29b-41d4-a716-446655440001",
+                      "ownerId": "550e8400-e29b-41d4-a716-446655440000",
+                      "name": "ETL nightly",
+                      "dagDefinition": { "tasks": [{ "taskId": "a", "type": "noop" }] },
+                      "status": "draft",
+                      "createdAt": "2026-01-01T12:00:00.000Z",
+                      "updatedAt": "2026-01-01T12:00:00.000Z"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      },
+      "post": {
+        "tags": ["Workflows"],
+        "summary": "Create workflow",
+        "operationId": "workflowsCreate",
+        "security": [{ "bearerJwt": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/CreateWorkflowRequest" },
+              "examples": {
+                "draft": {
+                  "value": {
+                    "name": "My workflow",
+                    "status": "draft",
+                    "dagDefinition": {
+                      "tasks": [
+                        { "taskId": "t1", "type": "mock", "dependsOn": [] }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WorkflowEnvelope" },
+                "example": {
+                  "workflow": {
+                    "id": "650e8400-e29b-41d4-a716-446655440001",
+                    "ownerId": "550e8400-e29b-41d4-a716-446655440000",
+                    "name": "My workflow",
+                    "dagDefinition": {},
+                    "status": "draft",
+                    "createdAt": "2026-01-01T12:00:00.000Z",
+                    "updatedAt": "2026-01-01T12:00:00.000Z"
+                  }
+                }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/AppError" },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/workflows/{id}": {
+      "get": {
+        "tags": ["Workflows"],
+        "summary": "Get workflow by id",
+        "operationId": "workflowsGetById",
+        "security": [{ "bearerJwt": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" },
+            "example": "650e8400-e29b-41d4-a716-446655440001"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Workflow",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WorkflowEnvelope" }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/AppError" }
+        }
+      },
+      "put": {
+        "tags": ["Workflows"],
+        "summary": "Update workflow",
+        "operationId": "workflowsUpdate",
+        "security": [{ "bearerJwt": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/UpdateWorkflowRequest" },
+              "examples": {
+                "rename": {
+                  "value": {
+                    "name": "Renamed workflow",
+                    "status": "published"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated workflow",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WorkflowEnvelope" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/AppError" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/AppError" }
+        }
+      },
+      "delete": {
+        "tags": ["Workflows"],
+        "summary": "Delete workflow",
+        "operationId": "workflowsDelete",
+        "security": [{ "bearerJwt": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "204": { "description": "Deleted (no body)" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/AppError" }
+        }
+      }
+    },
+    "/workflows/{id}/execute": {
+      "post": {
+        "tags": ["Workflows"],
+        "summary": "Start workflow execution (Kafka dispatch)",
+        "operationId": "workflowsExecute",
+        "security": [{ "bearerJwt": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          },
+          {
+            "name": "x-correlation-id",
+            "in": "header",
+            "required": false,
+            "schema": { "type": "string", "maxLength": 128 },
+            "description": "Optional trace id; echoed in response headers"
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Execution accepted",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ExecuteWorkflowAccepted" },
+                "example": {
+                  "execution": {
+                    "id": "750e8400-e29b-41d4-a716-446655440020",
+                    "workflowId": "650e8400-e29b-41d4-a716-446655440001",
+                    "correlationId": "a1b2c3d4-trace-example",
+                    "status": "RUNNING",
+                    "startedAt": "2026-01-01T12:05:00.000Z",
+                    "completedAt": null
+                  },
+                  "tasks": [
+                    {
+                      "id": "850e8400-e29b-41d4-a716-446655440030",
+                      "workflowExecutionId": "750e8400-e29b-41d4-a716-446655440020",
+                      "taskId": "t1",
+                      "status": "QUEUED",
+                      "retryCount": 0,
+                      "workerId": null,
+                      "startedAt": null,
+                      "completedAt": null
+                    }
+                  ],
+                  "plan": {
+                    "topologicalOrder": ["t1"],
+                    "parallelBatches": [["t1"]]
+                  },
+                  "mode": "kafka",
+                  "message": "Execution dispatched to Kafka..."
+                }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/AppError" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/AppError" }
+        }
+      }
+    },
+    "/workflows/{id}/executions/{executionId}": {
+      "get": {
+        "tags": ["Workflows"],
+        "summary": "Get execution snapshot (polling)",
+        "operationId": "workflowsGetExecution",
+        "security": [{ "bearerJwt": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          },
+          {
+            "name": "executionId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Execution with task rows",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ExecutionSnapshot" },
+                "example": {
+                  "execution": {
+                    "id": "750e8400-e29b-41d4-a716-446655440020",
+                    "workflowId": "650e8400-e29b-41d4-a716-446655440001",
+                    "status": "RUNNING",
+                    "startedAt": "2026-01-01T12:05:00.000Z"
+                  },
+                  "tasks": []
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/AppError" }
+        }
+      }
+    },
+    "/workers": {
+      "get": {
+        "tags": ["Workers"],
+        "summary": "List worker heartbeats from Redis",
+        "operationId": "workersList",
+        "security": [{ "bearerJwt": [] }],
+        "responses": {
+          "200": {
+            "description": "Heartbeat payloads keyed by TTL in Redis",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WorkersListResponse" },
+                "example": {
+                  "workers": [
+                    {
+                      "workerId": "worker:host-1:12345",
+                      "timestamp": "2026-01-01T12:10:00.000Z",
+                      "activeTasks": 0,
+                      "status": "RUNNING",
+                      "hostname": "host-1"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerJwt": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "Paste the `token` string from login or signup. In Swagger UI: Authorize → enter only the JWT (no \"Bearer \" prefix)."
+      }
+    },
+    "schemas": {
+      "SignupRequest": {
+        "type": "object",
+        "required": ["email", "password"],
+        "properties": {
+          "email": { "type": "string", "format": "email" },
+          "password": { "type": "string", "minLength": 8, "maxLength": 128 },
+          "name": { "type": "string", "maxLength": 255 }
+        }
+      },
+      "LoginRequest": {
+        "type": "object",
+        "required": ["email", "password"],
+        "properties": {
+          "email": { "type": "string", "format": "email" },
+          "password": { "type": "string" }
+        }
+      },
+      "UserPublic": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "email": { "type": "string" },
+          "name": { "type": "string", "nullable": true },
+          "role": { "type": "string" },
+          "createdAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "AuthTokenResponse": {
+        "type": "object",
+        "properties": {
+          "token": { "type": "string" },
+          "user": { "$ref": "#/components/schemas/UserPublic" }
+        },
+        "required": ["token", "user"]
+      },
+      "ProfileResponse": {
+        "type": "object",
+        "properties": {
+          "user": { "$ref": "#/components/schemas/UserPublic" }
+        },
+        "required": ["user"]
+      },
+      "Workflow": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "ownerId": { "type": "string", "format": "uuid" },
+          "name": { "type": "string" },
+          "dagDefinition": {},
+          "status": { "type": "string" },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "WorkflowEnvelope": {
+        "type": "object",
+        "properties": {
+          "workflow": { "$ref": "#/components/schemas/Workflow" }
+        },
+        "required": ["workflow"]
+      },
+      "WorkflowListResponse": {
+        "type": "object",
+        "properties": {
+          "workflows": { "type": "array", "items": { "$ref": "#/components/schemas/Workflow" } }
+        },
+        "required": ["workflows"]
+      },
+      "CreateWorkflowRequest": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "status": { "type": "string" },
+          "dagDefinition": { "type": "object", "additionalProperties": true }
+        }
+      },
+      "UpdateWorkflowRequest": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string" },
+          "status": { "type": "string" },
+          "dagDefinition": {}
+        },
+        "description": "At least one field required by the API"
+      },
+      "TaskExecutionRow": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "workflowExecutionId": { "type": "string", "format": "uuid" },
+          "taskId": { "type": "string" },
+          "status": { "type": "string" },
+          "retryCount": { "type": "integer" },
+          "workerId": { "type": "string", "nullable": true },
+          "startedAt": { "type": "string", "format": "date-time", "nullable": true },
+          "completedAt": { "type": "string", "format": "date-time", "nullable": true }
+        }
+      },
+      "WorkflowExecutionRow": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "workflowId": { "type": "string", "format": "uuid" },
+          "correlationId": { "type": "string", "nullable": true },
+          "status": { "type": "string" },
+          "startedAt": { "type": "string", "format": "date-time", "nullable": true },
+          "completedAt": { "type": "string", "format": "date-time", "nullable": true }
+        }
+      },
+      "ExecuteWorkflowAccepted": {
+        "type": "object",
+        "properties": {
+          "execution": { "$ref": "#/components/schemas/WorkflowExecutionRow" },
+          "tasks": { "type": "array", "items": { "$ref": "#/components/schemas/TaskExecutionRow" } },
+          "plan": {
+            "type": "object",
+            "properties": {
+              "topologicalOrder": { "type": "array", "items": { "type": "string" } },
+              "parallelBatches": { "type": "array", "items": { "type": "array", "items": { "type": "string" } } }
+            }
+          },
+          "mode": { "type": "string", "enum": ["kafka"] },
+          "message": { "type": "string" }
+        },
+        "required": ["execution", "tasks", "plan", "mode", "message"]
+      },
+      "ExecutionSnapshot": {
+        "type": "object",
+        "properties": {
+          "execution": { "$ref": "#/components/schemas/WorkflowExecutionRow" },
+          "tasks": { "type": "array", "items": { "$ref": "#/components/schemas/TaskExecutionRow" } }
+        },
+        "required": ["execution", "tasks"]
+      },
+      "WorkerHeartbeat": {
+        "type": "object",
+        "properties": {
+          "workerId": { "type": "string" },
+          "timestamp": { "type": "string", "format": "date-time" },
+          "activeTasks": { "type": "integer" },
+          "status": { "type": "string", "enum": ["RUNNING", "STOPPING"] },
+          "hostname": { "type": "string" }
+        },
+        "required": ["workerId", "timestamp", "activeTasks", "status", "hostname"]
+      },
+      "WorkersListResponse": {
+        "type": "object",
+        "properties": {
+          "workers": { "type": "array", "items": { "$ref": "#/components/schemas/WorkerHeartbeat" } }
+        },
+        "required": ["workers"]
+      },
+      "AppErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": { "type": "integer" },
+          "error": { "type": "string" },
+          "code": { "type": "string" },
+          "details": {},
+          "message": { "type": "string" }
+        },
+        "example": {
+          "statusCode": 404,
+          "error": "Workflow not found",
+          "code": "WORKFLOW_NOT_FOUND"
+        }
+      },
+      "ValidationErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": { "type": "integer" },
+          "error": { "type": "string" },
+          "code": { "type": "string" },
+          "details": {}
+        },
+        "example": {
+          "statusCode": 400,
+          "error": "Validation failed",
+          "code": "VALIDATION_ERROR",
+          "details": { "fieldErrors": {}, "formErrors": [] }
+        }
+      }
+    },
+    "responses": {
+      "Unauthorized": {
+        "description": "Missing or invalid JWT",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/AppErrorBody" },
+            "example": {
+              "statusCode": 401,
+              "error": "Invalid or missing token",
+              "code": "UNAUTHORIZED"
+            }
+          }
+        }
+      },
+      "AppError": {
+        "description": "Application error",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/AppErrorBody" }
+          }
+        }
+      },
+      "ValidationError": {
+        "description": "Validation failed",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/ValidationErrorBody" }
+          }
+        }
+      },
+      "Conflict": {
+        "description": "Unique constraint violation",
+        "content": {
+          "application/json": {
+            "example": {
+              "statusCode": 409,
+              "error": "Conflict",
+              "code": "UNIQUE_VIOLATION"
+            }
+          }
+        }
+      }
+    }
+  }
+}

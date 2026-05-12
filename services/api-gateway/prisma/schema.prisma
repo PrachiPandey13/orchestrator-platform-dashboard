@@ -1,0 +1,94 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+/** Used by scheduler-service (see services/scheduler-service package). */
+generator clientScheduler {
+  provider = "prisma-client-js"
+  output   = "../../scheduler-service/node_modules/.prisma/client"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String              @id @default(uuid())
+  email        String              @unique
+  passwordHash String              @map("password_hash")
+  name         String?
+  role         String              @default("USER")
+  createdAt    DateTime            @default(now()) @map("created_at")
+  workflows    Workflow[]
+  schedules    WorkflowSchedule[]
+
+  @@map("users")
+}
+
+model Workflow {
+  id             String                @id @default(uuid())
+  ownerId        String                @map("owner_id")
+  name           String
+  dagDefinition  Json?                 @map("dag_definition")
+  status         String                @default("draft")
+  createdAt      DateTime              @default(now()) @map("created_at")
+  updatedAt      DateTime              @updatedAt @map("updated_at")
+  owner          User                  @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  executions     WorkflowExecution[]
+  schedules      WorkflowSchedule[]
+
+  @@index([ownerId])
+  @@map("workflows")
+}
+
+model WorkflowSchedule {
+  id              String    @id @default(uuid())
+  ownerId         String    @map("owner_id")
+  workflowId      String    @map("workflow_id")
+  cronExpression  String    @map("cron_expression")
+  timeZone        String    @default("UTC") @map("time_zone")
+  /** ACTIVE | PAUSED */
+  status          String    @default("ACTIVE")
+  /** Last honoured cron occurrence (canonical fire instant), not necessarily wall-clock completion time. */
+  lastTriggeredAt DateTime? @map("last_triggered_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+  owner    User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  workflow Workflow @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId])
+  @@index([workflowId])
+  @@index([status])
+  @@map("workflow_schedules")
+}
+
+model WorkflowExecution {
+  id              String           @id @default(uuid())
+  workflowId      String           @map("workflow_id")
+  correlationId   String?          @map("correlation_id")
+  status          String           @default("pending")
+  startedAt       DateTime?        @map("started_at")
+  completedAt     DateTime?        @map("completed_at")
+  workflow       Workflow          @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+  taskExecutions TaskExecution[]
+
+  @@index([workflowId])
+  @@map("workflow_executions")
+}
+
+model TaskExecution {
+  id                    String             @id @default(uuid())
+  workflowExecutionId   String             @map("workflow_execution_id")
+  taskId                String             @map("task_id")
+  status                String             @default("QUEUED")
+  retryCount            Int                @default(0) @map("retry_count")
+  workerId              String?            @map("worker_id")
+  startedAt             DateTime?          @map("started_at")
+  completedAt           DateTime?          @map("completed_at")
+  workflowExecution     WorkflowExecution  @relation(fields: [workflowExecutionId], references: [id], onDelete: Cascade)
+
+  @@unique([workflowExecutionId, taskId])
+  @@index([workflowExecutionId])
+  @@map("task_executions")
+}

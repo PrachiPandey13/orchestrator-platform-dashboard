@@ -1,0 +1,15 @@
+{
+  "name": "orchestrator-platform",
+  "private": true,
+  "description": "Distributed workflow orchestrator — API gateway, Kafka workers, cron scheduler, Postgres, Redis (local dev tooling at repo root)",
+  "scripts": {
+    "infra:up": "docker compose -f infrastructure/docker/docker-compose.yml up -d postgres redis redpanda",
+    "infra:down": "docker compose -f infrastructure/docker/docker-compose.yml down",
+    "dev:all": "npm run infra:up && node scripts/wait-for-infra.mjs && npx concurrently -c auto -n gateway,worker,scheduler \"npm run dev --prefix services/api-gateway\" \"npm run dev --prefix services/worker-service\" \"npm run dev --prefix services/scheduler-service\"",
+    "validate:stack": "node scripts/validate-stack.mjs",
+    "dev:dashboard": "npm run dev --prefix apps/dashboard"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}

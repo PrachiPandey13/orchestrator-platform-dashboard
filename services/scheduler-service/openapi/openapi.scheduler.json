@@ -1,0 +1,268 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Orchestrator Scheduler Service",
+    "description": "Workflow schedules (cron). All routes require `Authorization: Bearer <JWT>` with the same secret as the API gateway. Obtain a token from the gateway via `POST /auth/login` or `/auth/signup`.",
+    "version": "0.1.0"
+  },
+  "servers": [
+    {
+      "url": "http://localhost:3001",
+      "description": "Local development (override if PORT differs)"
+    }
+  ],
+  "tags": [{ "name": "Schedules", "description": "Cron schedules for workflows (per owner)" }],
+  "paths": {
+    "/schedules": {
+      "get": {
+        "tags": ["Schedules"],
+        "summary": "List schedules for the authenticated user",
+        "operationId": "schedulesList",
+        "security": [{ "bearerJwt": [] }],
+        "responses": {
+          "200": {
+            "description": "Schedules newest first",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ScheduleListResponse" },
+                "example": {
+                  "schedules": [
+                    {
+                      "id": "950e8400-e29b-41d4-a716-446655440010",
+                      "ownerId": "550e8400-e29b-41d4-a716-446655440000",
+                      "workflowId": "650e8400-e29b-41d4-a716-446655440001",
+                      "cronExpression": "0 9 * * *",
+                      "timeZone": "America/New_York",
+                      "status": "ACTIVE",
+                      "lastTriggeredAt": null,
+                      "createdAt": "2026-01-01T12:00:00.000Z",
+                      "updatedAt": "2026-01-01T12:00:00.000Z"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      },
+      "post": {
+        "tags": ["Schedules"],
+        "summary": "Create a schedule",
+        "operationId": "schedulesCreate",
+        "security": [{ "bearerJwt": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/CreateScheduleRequest" },
+              "examples": {
+                "dailyNine": {
+                  "summary": "Daily 9am (server TZ)",
+                  "value": {
+                    "workflowId": "650e8400-e29b-41d4-a716-446655440001",
+                    "cronExpression": "0 9 * * *",
+                    "timeZone": "UTC"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ScheduleEnvelope" },
+                "example": {
+                  "schedule": {
+                    "id": "950e8400-e29b-41d4-a716-446655440010",
+                    "ownerId": "550e8400-e29b-41d4-a716-446655440000",
+                    "workflowId": "650e8400-e29b-41d4-a716-446655440001",
+                    "cronExpression": "0 9 * * *",
+                    "timeZone": "UTC",
+                    "status": "ACTIVE",
+                    "lastTriggeredAt": null,
+                    "createdAt": "2026-01-01T12:00:00.000Z",
+                    "updatedAt": "2026-01-01T12:00:00.000Z"
+                  }
+                }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/AppError" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/AppError" }
+        }
+      }
+    },
+    "/schedules/{id}": {
+      "delete": {
+        "tags": ["Schedules"],
+        "summary": "Delete schedule",
+        "operationId": "schedulesDelete",
+        "security": [{ "bearerJwt": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" },
+            "example": "950e8400-e29b-41d4-a716-446655440010"
+          }
+        ],
+        "responses": {
+          "204": { "description": "Deleted (no body)" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/AppError" }
+        }
+      },
+      "patch": {
+        "tags": ["Schedules"],
+        "summary": "Update schedule status (ACTIVE or PAUSED)",
+        "operationId": "schedulesPatchStatus",
+        "security": [{ "bearerJwt": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/UpdateScheduleStatusRequest" },
+              "examples": {
+                "pause": { "value": { "status": "PAUSED" } },
+                "resume": { "value": { "status": "ACTIVE" } }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated schedule",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ScheduleEnvelope" },
+                "example": {
+                  "schedule": {
+                    "id": "950e8400-e29b-41d4-a716-446655440010",
+                    "ownerId": "550e8400-e29b-41d4-a716-446655440000",
+                    "workflowId": "650e8400-e29b-41d4-a716-446655440001",
+                    "cronExpression": "0 9 * * *",
+                    "timeZone": "UTC",
+                    "status": "PAUSED",
+                    "lastTriggeredAt": null,
+                    "createdAt": "2026-01-01T12:00:00.000Z",
+                    "updatedAt": "2026-01-01T12:05:00.000Z"
+                  }
+                }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/AppError" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/AppError" }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerJwt": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "Same JWT as API gateway. Authorize → paste token only (no \"Bearer \" prefix)."
+      }
+    },
+    "schemas": {
+      "Schedule": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "ownerId": { "type": "string", "format": "uuid" },
+          "workflowId": { "type": "string", "format": "uuid" },
+          "cronExpression": { "type": "string" },
+          "timeZone": { "type": "string" },
+          "status": { "type": "string", "enum": ["ACTIVE", "PAUSED"] },
+          "lastTriggeredAt": { "type": "string", "format": "date-time", "nullable": true },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "ScheduleEnvelope": {
+        "type": "object",
+        "properties": {
+          "schedule": { "$ref": "#/components/schemas/Schedule" }
+        },
+        "required": ["schedule"]
+      },
+      "ScheduleListResponse": {
+        "type": "object",
+        "properties": {
+          "schedules": { "type": "array", "items": { "$ref": "#/components/schemas/Schedule" } }
+        },
+        "required": ["schedules"]
+      },
+      "CreateScheduleRequest": {
+        "type": "object",
+        "required": ["workflowId", "cronExpression"],
+        "properties": {
+          "workflowId": { "type": "string", "format": "uuid" },
+          "cronExpression": { "type": "string", "minLength": 1, "maxLength": 256 },
+          "timeZone": { "type": "string", "minLength": 1, "maxLength": 128, "default": "UTC" }
+        }
+      },
+      "UpdateScheduleStatusRequest": {
+        "type": "object",
+        "required": ["status"],
+        "properties": {
+          "status": { "type": "string", "enum": ["ACTIVE", "PAUSED"] }
+        }
+      },
+      "AppErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": { "type": "integer" },
+          "error": { "type": "string" },
+          "code": { "type": "string" },
+          "details": {}
+        }
+      }
+    },
+    "responses": {
+      "Unauthorized": {
+        "description": "Missing or invalid JWT",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/AppErrorBody" },
+            "example": {
+              "statusCode": 401,
+              "error": "Invalid or missing token",
+              "code": "UNAUTHORIZED"
+            }
+          }
+        }
+      },
+      "AppError": {
+        "description": "Application error",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/AppErrorBody" },
+            "example": {
+              "statusCode": 404,
+              "error": "Schedule not found",
+              "code": "SCHEDULE_NOT_FOUND"
+            }
+          }
+        }
+      }
+    }
+  }
+}
